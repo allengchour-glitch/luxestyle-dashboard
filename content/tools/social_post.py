@@ -1,34 +1,24 @@
 #!/usr/bin/env python3
 """
-LuxeStyle Mehrkanal-Publisher  —  postet ein Reel (oder Text) auf Telegram & Co.,
-gratis, ohne Make/Zapier. Nur Standardbibliothek (urllib).
+LuxeStyle Mehrkanal-Publisher für Discord und einen optionalen Webhook.
+Nur Standardbibliothek (urllib).
 
-Kanäle (alle optional, je per ENV-Secret aktiviert; nicht gesetzt = übersprungen):
-    TELEGRAM_BOT_TOKEN   = 123456:ABC...          (von @BotFather)
-    TELEGRAM_CHAT_ID     = @deinkanal  ODER  numerische Chat-ID
+Kanäle (jeweils optional):
     DISCORD_WEBHOOK_URL  = https://discord.com/api/webhooks/...
     PUBLISH_WEBHOOK_URL  = generischer Webhook (POST JSON) -> Make/n8n/Zapier
                            -> fächert weiter an IG/X/LinkedIn (deren APIs gehen
                            nicht sauber direkt aus einem Skript).
 
-Mit --video wird das **Reel selbst** hochgeladen (Telegram sendVideo / Discord
-File-Upload). Ohne --video nur Text + Link (sendMessage).
-
-SICHERHEIT: Tokens stehen NIE im Code/Git — nur aus Umgebungsvariablen.
-Den Bot-Token NICHT in den Chat schreiben, sondern als ENV/Secret setzen.
+Mit --video lädt Discord das Reel hoch. Der Webhook erhält eine Pfadreferenz.
+Secrets nur per Umgebung setzen.
 
 Nutzung:
-    # Reel auf Telegram posten (Caption + Shop-Link)
+    # Reel mit Caption und Shop-Link
     python social_post.py --video ../ads/LuxeStyle_EU_Hero_Reel.mp4
     # eigener Text/Link
     python social_post.py --text "Sommer-Drop ist live ✨" --link https://luxestyle.ch
     # nur anzeigen, was gesendet würde
     python social_post.py --video ../ads/LuxeStyle_Mix_Reel_Sommer.mp4 --dry-run
-
-Telegram-Setup (einmalig, Browser/Handy):
-    1) In Telegram @BotFather -> /newbot -> Token kopieren  -> TELEGRAM_BOT_TOKEN
-    2) Bot in deinen Kanal/deine Gruppe als Admin packen (oder ihm schreiben)
-    3) Chat-ID: bei Kanal "@meinkanal", sonst numerische ID  -> TELEGRAM_CHAT_ID
 """
 from __future__ import annotations
 
@@ -64,32 +54,22 @@ def _multipart(fields, files):
     return bytes(b), "multipart/form-data; boundary=" + boundary
 
 
-def send_telegram(text, link=None, video=None):
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
-    chat = os.environ.get("TELEGRAM_CHAT_ID")
-    if not (token and chat):
+def _ziel(name):
+    # Auch versehentlich als Webhook eingetragene Telegram-Ziele sperren.
+    url = os.environ.get(name)
+    if not url:
         return None
-    caption = text + (f"\n{link}" if link else "")
-    if video:
-        with open(video, "rb") as f:
-            content = f.read()
-        fields = {"chat_id": chat, "caption": caption, "supports_streaming": "true"}
-        files = {"video": (os.path.basename(video), content, "video/mp4")}
-        body, ctype = _multipart(fields, files)
-        api = f"https://api.telegram.org/bot{token}/sendVideo"
-        req = urllib.request.Request(api, data=body, headers={"Content-Type": ctype})
-    else:
-        api = f"https://api.telegram.org/bot{token}/sendMessage"
-        data = urllib.parse.urlencode({"chat_id": chat, "text": caption,
-                                       "disable_web_page_preview": "false"}).encode("utf-8")
-        req = urllib.request.Request(api, data=data)
-    with urllib.request.urlopen(req, timeout=180) as r:
-        out = json.loads(r.read())
-    return bool(out.get("ok"))
+    try:
+        host = (urllib.parse.urlsplit(url).hostname or "").rstrip(".")
+    except ValueError:
+        return None
+    if host in ("telegram.org", "t.me") or host.endswith((".telegram.org", ".t.me")):
+        return None
+    return url
 
 
 def send_discord(text, link=None, video=None):
-    url = os.environ.get("DISCORD_WEBHOOK_URL")
+    url = _ziel("DISCORD_WEBHOOK_URL")
     if not url:
         return None
     body_text = text + (f"\n{link}" if link else "")
@@ -109,7 +89,7 @@ def send_discord(text, link=None, video=None):
 
 def send_webhook(text, link=None, video=None):
     """Generischer Fan-out an Make/n8n/Zapier (Video als Pfad-Referenz, kein Upload)."""
-    url = os.environ.get("PUBLISH_WEBHOOK_URL")
+    url = _ziel("PUBLISH_WEBHOOK_URL")
     if not url:
         return None
     payload = {"text": text, "url": link, "video": video}
@@ -119,19 +99,15 @@ def send_webhook(text, link=None, video=None):
         return r.status in (200, 201, 204)
 
 
-CHANNELS = {"telegram": send_telegram, "discord": send_discord, "webhook": send_webhook}
+CHANNELS = {"discord": send_discord, "webhook": send_webhook}
 
 
 def _is_set(name):
-    return {
-        "telegram": bool(os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")),
-        "discord": bool(os.environ.get("DISCORD_WEBHOOK_URL")),
-        "webhook": bool(os.environ.get("PUBLISH_WEBHOOK_URL")),
-    }[name]
+    return bool(_ziel({"discord": "DISCORD_WEBHOOK_URL", "webhook": "PUBLISH_WEBHOOK_URL"}[name]))
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="LuxeStyle: Reel/Text auf Telegram & Co. posten.")
+    ap = argparse.ArgumentParser(description="LuxeStyle: Reel/Text auf Discord oder per Webhook posten.")
     ap.add_argument("--video", help="Pfad zum Reel-MP4 (wird als Video hochgeladen)")
     ap.add_argument("--text", default=DEFAULT_TEXT, help="Caption/Text (Default: Sommer-Drop)")
     ap.add_argument("--link", default=DEFAULT_LINK, help="Shop-Link (Default luxestyle.ch)")
@@ -155,7 +131,6 @@ def main() -> int:
     if not active:
         sys.stderr.write(
             "Kein Kanal konfiguriert. Setze mindestens einen (als ENV/Secret, NICHT im Chat):\n"
-            "  TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID\n"
             "  DISCORD_WEBHOOK_URL\n"
             "  PUBLISH_WEBHOOK_URL\n")
         return 2

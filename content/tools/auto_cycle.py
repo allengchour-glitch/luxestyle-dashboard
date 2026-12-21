@@ -9,9 +9,8 @@ Was ein Lauf macht:
   3) LERNT: liest – falls vorhanden – den neuesten TikTok-Analyse-Report
      (content/reports/tiktok_*.json von tiktok_analyze.py) und übernimmt Top-Hashtags
      + bestperformenden Hook in die nächste Caption/den Hook.
-  4) POSTET einen **Text-Status** (KEIN Video) auf Telegram & Co. via social_post.py
-     – das eigentliche Reel-Video wird NICHT pro Stunde verschickt (Anti-Spam);
-     es liegt als Datei/Artefakt zum manuellen TikTok-Upload bereit.
+  4) Optionaler Textstatus für Discord und Webhook via social_post.py.
+     Die GitHub-Action verwendet --no-post.
 
 Variety-Logik: Rotations-Offset = Stunden seit Epoch (oder --offset). So bekommt
 jeder Lauf einen anderen, fortlaufenden Ausschnitt des Pools.
@@ -118,7 +117,7 @@ def main() -> int:
     ap.add_argument("--offset", type=int, default=None, help="Rotations-Offset (Default: Stunden seit Epoch)")
     ap.add_argument("--out-dir", default=os.path.normpath(os.path.join(HERE, "..", "ads", "auto")))
     ap.add_argument("--analyze", action="store_true", help="vorher TikTok-Analyse laufen lassen (Lernen)")
-    ap.add_argument("--no-post", action="store_true", help="kein Telegram-Text-Status")
+    ap.add_argument("--no-post", action="store_true", help="kein Text-Status")
     args = ap.parse_args()
 
     products = load_pool()
